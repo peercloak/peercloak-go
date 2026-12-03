@@ -1,0 +1,135 @@
+package peercloak
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// APIError represents an error response from the PeerCloak API.
+// It follows RFC 7807 Problem Details format.
+type APIError struct {
+	Type      string `json:"type"`
+	Title     string `json:"title"`
+	Status    int    `json:"status"`
+	Detail    string `json:"detail"`
+	Instance  string `json:"instance,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+
+	// Reason is set on a plan refusal (status 402): why the organization's plan refused
+	// the request. Empty otherwise.
+	Reason PlanReason `json:"reason,omitempty"`
+	// Limit and Current are the plan limit and the use counted against it, on a plan
+	// refusal about a number. Nil otherwise.
+	Limit   *int `json:"limit,omitempty"`
+	Current *int `json:"current,omitempty"`
+}
+
+// PlanReason says why the organization's plan refused a request. The controller answers
+// such a request with 402 Payment Required; permission and suspension refusals are 403.
+type PlanReason string
+
+// The reasons a plan refusal can carry.
+const (
+	// PlanReasonNodeLimit: the organization holds as many nodes as its plan allows.
+	PlanReasonNodeLimit PlanReason = "node_limit"
+	// PlanReasonNetworkLimit: the organization holds as many networks as its plan allows.
+	PlanReasonNetworkLimit PlanReason = "network_limit"
+	// PlanReasonMemberLimit: the organization has as many members as its plan allows.
+	PlanReasonMemberLimit PlanReason = "member_limit"
+	// PlanReasonOrgLimit: the caller already owns as many free organizations as allowed.
+	PlanReasonOrgLimit PlanReason = "org_limit"
+	// PlanReasonPlanFeature: the feature is not on the organization's plan.
+	PlanReasonPlanFeature PlanReason = "plan_feature"
+	// PlanReasonRelayAllowance: the shared relay allowance for the period is used up.
+	PlanReasonRelayAllowance PlanReason = "relay_allowance"
+	// PlanReasonOverLimit: after a downgrade the organization holds more than its plan
+	// allows, so nothing more can be created until it is back within its limits.
+	PlanReasonOverLimit PlanReason = "over_limit"
+	// PlanReasonLocked: the organization stayed over its limits past the grace period.
+	PlanReasonLocked PlanReason = "locked"
+)
+
+func (e *APIError) Error() string {
+	if e.Detail != "" {
+		return fmt.Sprintf("peercloak: %s (status %d): %s", e.Title, e.Status, e.Detail)
+	}
+	return fmt.Sprintf("peercloak: %s (status %d)", e.Title, e.Status)
+}
+
+// IsNotFound returns true if the error is a 404 Not Found.
+func (e *APIError) IsNotFound() bool {
+	return e.Status == 404
+}
+
+// IsConflict returns true if the error is a 409 Conflict.
+func (e *APIError) IsConflict() bool {
+	return e.Status == 409
+}
+
+// IsRateLimited returns true if the error is a 429 Too Many Requests.
+func (e *APIError) IsRateLimited() bool {
+	return e.Status == 429
+}
+
+// IsUnauthorized returns true if the error is a 401 Unauthorized.
+func (e *APIError) IsUnauthorized() bool {
+	return e.Status == 401
+}
+
+// IsForbidden returns true if the error is a 403 Forbidden.
+func (e *APIError) IsForbidden() bool {
+	return e.Status == 403
+}
+
+// IsPlanRefusal returns true if the error is a 402: the organization's plan refused the
+// request. Reason says why. Upgrading the plan, or removing something, is the remedy;
+// retrying is not.
+func (e *APIError) IsPlanRefusal() bool {
+	return e.Status == 402
+}
+
+// IsServerError returns true if the error is a 5xx server error.
+func (e *APIError) IsServerError() bool {
+	return e.Status >= 500
+}
+
+// IsRetryable returns true if the request should be retried.
+func (e *APIError) IsRetryable() bool {
+	return e.Status == 429 || e.Status >= 500
+}
+
+// parseAPIError creates an APIError from a response.
+func parseAPIError(statusCode int, body []byte) *APIError {
+	var apiErr APIError
+	if err := json.Unmarshal(body, &apiErr); err != nil {
+		// If body isn't JSON, create a generic error
+		return &APIError{
+			Status: statusCode,
+			Title:  fmt.Sprintf("HTTP %d", statusCode),
+			Detail: string(body),
+		}
+	}
+	if apiErr.Status == 0 {
+		apiErr.Status = statusCode
+	}
+	return &apiErr
+}
+
+// AsPlanRefusal returns the APIError that err is or wraps when it is a plan refusal.
+func AsPlanRefusal(err error) (*APIError, bool) {
+	if apiErr, ok := IsAPIError(err); ok && apiErr.IsPlanRefusal() {
+		return apiErr, true
+	}
+	return nil, false
+}
+
+// IsAPIError returns the APIError that err is or wraps. A request that failed on every
+// retry returns a wrapped one.
+func IsAPIError(err error) (*APIError, bool) {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr, true
+	}
+	return nil, false
+}
