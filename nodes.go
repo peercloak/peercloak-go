@@ -77,6 +77,9 @@ func (s *NodesService) List(ctx context.Context, opts *ListNodesOptions) ([]*Nod
 		if opts.RegistrationTokenID != "" {
 			query.Set("registration_token_id", opts.RegistrationTokenID)
 		}
+		if opts.EnrolledBy != "" {
+			query.Set("enrolled_by", opts.EnrolledBy)
+		}
 	}
 
 	var resp struct {

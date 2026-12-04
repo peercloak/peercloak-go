@@ -63,6 +63,8 @@ type Node struct {
 	Ephemeral bool `json:"ephemeral"`
 	// RegistrationTokenID is the registration token the node registered with, if any.
 	RegistrationTokenID string `json:"registration_token_id,omitempty"`
+	// EnrolledBy is what minted that token: a member's subject or "workload:<rule id>".
+	EnrolledBy string `json:"enrolled_by,omitempty"`
 }
 
 // ExitSettings is how an exit node is set up.
@@ -138,6 +140,9 @@ type ListNodesOptions struct {
 	Tag    string // Filter by tag (key:value)
 	// RegistrationTokenID lists the nodes a registration token created.
 	RegistrationTokenID string
+	// EnrolledBy lists the nodes enrolled by a minter, such as "workload:<rule id>"
+	// for the nodes a trust rule enrolled.
+	EnrolledBy string
 }
 
 // --- Tunnel types ---
