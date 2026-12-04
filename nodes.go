@@ -74,6 +74,9 @@ func (s *NodesService) List(ctx context.Context, opts *ListNodesOptions) ([]*Nod
 		if opts.Tag != "" {
 			query.Set("filter[tag]", opts.Tag)
 		}
+		if opts.RegistrationTokenID != "" {
+			query.Set("registration_token_id", opts.RegistrationTokenID)
+		}
 	}
 
 	var resp struct {

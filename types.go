@@ -58,6 +58,11 @@ type Node struct {
 	ExitClient *NodeExitClient `json:"exit_client,omitempty"`
 	CreatedAt  string          `json:"created_at"`
 	UpdatedAt  string          `json:"updated_at"`
+	// Ephemeral nodes are removed by the controller after sustained heartbeat silence.
+	// The registration token decides it; it never changes.
+	Ephemeral bool `json:"ephemeral"`
+	// RegistrationTokenID is the registration token the node registered with, if any.
+	RegistrationTokenID string `json:"registration_token_id,omitempty"`
 }
 
 // ExitSettings is how an exit node is set up.
@@ -131,6 +136,8 @@ type ListNodesOptions struct {
 	ListOptions
 	Status string // Filter by status (online, offline, pending)
 	Tag    string // Filter by tag (key:value)
+	// RegistrationTokenID lists the nodes a registration token created.
+	RegistrationTokenID string
 }
 
 // --- Tunnel types ---
