@@ -1,7 +1,8 @@
 # peercloak-go
 
 The Go client for the PeerCloak API: networks, nodes, tunnels, policies, topology templates, relays,
-exit policies, custom domains and webhooks.
+exit policies, custom domains, webhooks, and service principals with their API keys and federated
+credentials.
 
 ```sh
 go get github.com/peercloak/peercloak-go
@@ -24,8 +25,9 @@ import (
 )
 
 func main() {
-	// An API token. For a service account, use peercloak.NewClientCredentials instead.
-	client := peercloak.NewClient(peercloak.NewStaticToken(os.Getenv("PEERCLOAK_TOKEN")))
+	// A service principal's API key: its ID and the secret shown when it was created.
+	client := peercloak.NewClient(peercloak.NewAPIKey(
+		os.Getenv("PEERCLOAK_CLIENT_ID"), os.Getenv("PEERCLOAK_CLIENT_SECRET")))
 
 	networks, _, err := client.Networks().List(context.Background(), nil)
 	if err != nil {
@@ -36,6 +38,36 @@ func main() {
 	}
 }
 ```
+
+## Authentication
+
+Automation authenticates as a service principal, which an owner or admin creates in the
+organization with the scopes, networks and tags it needs:
+
+- `peercloak.NewAPIKey(clientID, clientSecret)` uses one of the principal's API keys.
+- `peercloak.NewWorkloadIdentity(clientID, source)` uses a federated credential: `source` returns a
+  token from a workload identity issuer the organization trusts, such as GitHub Actions or a
+  Kubernetes cluster, requested with the credential's audience (`peercloak-api-<credential id>`).
+  `peercloak.TokenFile(path)` reads it from a file, such as a Kubernetes projected service account
+  token. Nothing secret is stored.
+
+Both find the token endpoint from the API they call, refuse an endpoint whose metadata names
+another issuer, cache the access token and replace it a minute before it expires. When the API
+answers 401, the client obtains a new token and repeats the request once.
+
+A file holds the same token until the platform rewrites it, so several exchanges can present one
+token. That works unless the federated credential is `single_use`, which accepts each workload token
+once.
+
+A refusal from the token endpoint is a `*peercloak.TokenError`. A request the API refuses to a
+service principal is an `*peercloak.APIError` with status 403 and `Refusal` saying why, such as
+`insufficient_scope` (with the scope in `Scope`) or `network_restricted`; `peercloak.AsServiceRefusal`
+finds it.
+
+`peercloak.NewStaticToken` sends a bearer token as it is. `peercloak.NewClientCredentials` is for
+Zitadel service accounts only and is not a supported way to call the API.
+
+## Options
 
 By default the client calls `https://api.peercloak.com`. Pass `peercloak.WithBaseURL` for another
 endpoint and `peercloak.WithHTTPClient` for your own HTTP client.

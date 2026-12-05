@@ -85,7 +85,7 @@ type TrustRuleTestResult struct {
 
 const trustRulesPath = "/api/v1/enrollment-trust-rules"
 
-func trustRuleCall[T any](c *Client, ctx context.Context, method, path string, body any) (*T, error) {
+func dataCall[T any](c *Client, ctx context.Context, method, path string, body any) (*T, error) {
 	var resp struct {
 		Data T `json:"data"`
 	}
@@ -97,7 +97,7 @@ func trustRuleCall[T any](c *Client, ctx context.Context, method, path string, b
 
 // ListTrustRules lists the organization's rules.
 func (c *Client) ListTrustRules(ctx context.Context) ([]*TrustRule, error) {
-	out, err := trustRuleCall[[]*TrustRule](c, ctx, "GET", trustRulesPath, nil)
+	out, err := dataCall[[]*TrustRule](c, ctx, "GET", trustRulesPath, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -106,19 +106,19 @@ func (c *Client) ListTrustRules(ctx context.Context) ([]*TrustRule, error) {
 
 // GetTrustRule returns one rule.
 func (c *Client) GetTrustRule(ctx context.Context, id string) (*TrustRule, error) {
-	return trustRuleCall[TrustRule](c, ctx, "GET", trustRulesPath+"/"+seg(id), nil)
+	return dataCall[TrustRule](c, ctx, "GET", trustRulesPath+"/"+seg(id), nil)
 }
 
 // CreateTrustRule creates a rule. A rule too broad to be safe is an *APIError with
 // status 422 saying why.
 func (c *Client) CreateTrustRule(ctx context.Context, req *CreateTrustRuleRequest) (*TrustRule, error) {
-	return trustRuleCall[TrustRule](c, ctx, "POST", trustRulesPath, req)
+	return dataCall[TrustRule](c, ctx, "POST", trustRulesPath, req)
 }
 
 // UpdateTrustRule changes, enables or disables a rule. Disabling it deletes the
 // registration tokens it minted that were not used yet.
 func (c *Client) UpdateTrustRule(ctx context.Context, id string, req *TrustRuleFields) (*TrustRule, error) {
-	return trustRuleCall[TrustRule](c, ctx, "PATCH", trustRulesPath+"/"+seg(id), req)
+	return dataCall[TrustRule](c, ctx, "PATCH", trustRulesPath+"/"+seg(id), req)
 }
 
 // DeleteTrustRule deletes a rule. Nodes it enrolled are not removed: find them with
@@ -130,7 +130,7 @@ func (c *Client) DeleteTrustRule(ctx context.Context, id string) error {
 // TestTrustRule checks a workload token against a rule and reports each check. It mints
 // nothing and does not use the token up.
 func (c *Client) TestTrustRule(ctx context.Context, id, workloadToken string) (*TrustRuleTestResult, error) {
-	return trustRuleCall[TrustRuleTestResult](c, ctx, "POST", fmt.Sprintf("%s/%s/test", trustRulesPath, seg(id)),
+	return dataCall[TrustRuleTestResult](c, ctx, "POST", fmt.Sprintf("%s/%s/test", trustRulesPath, seg(id)),
 		map[string]string{"token": workloadToken})
 }
 
@@ -170,7 +170,7 @@ func ExchangeEnrollmentToken(ctx context.Context, httpClient *http.Client, baseU
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "peercloak-go-sdk/1.0.0")
+	req.Header.Set("User-Agent", userAgent)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
@@ -189,4 +189,3 @@ func ExchangeEnrollmentToken(ctx context.Context, httpClient *http.Client, baseU
 	}
 	return &out, nil
 }
-

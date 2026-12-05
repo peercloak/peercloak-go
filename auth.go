@@ -16,8 +16,13 @@ type Authenticator interface {
 	Authenticate(ctx context.Context, req *http.Request) error
 }
 
-// ClientCredentials authenticates using Zitadel client credentials (OAuth 2.0).
-// It automatically handles token refresh before expiry.
+// ClientCredentials authenticates with a Zitadel service account's client credentials
+// (OAuth 2.0), refreshing the token before it expires.
+//
+// It is for Zitadel only: TokenURL is a Zitadel token endpoint, and the token is a
+// Zitadel token, not a PeerCloak access token. A Zitadel service account is not a
+// supported way for a customer to call the PeerCloak API. Automation should use a
+// service principal instead, through NewAPIKey or NewWorkloadIdentity.
 type ClientCredentials struct {
 	ClientID     string
 	ClientSecret string

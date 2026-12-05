@@ -38,3 +38,45 @@ func TestPlanRefusal_OtherErrorsAreNot(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A service principal refusal is a 403 whose reason reaches the caller as Refusal, with
+// the scope an insufficient_scope refusal names. Reason stays a plan reason only.
+func TestServiceRefusal(t *testing.T) {
+	client, got := relayServer(t, 403, `{"title":"Forbidden","status":403,"detail":"needs networks:write",
+		"reason":"insufficient_scope","scope":"networks:write",
+		"errors":[{"location":"authorization","message":"insufficient_scope","value":"insufficient_scope"}]}`)
+	_, err := client.Networks().Create(context.Background(), &CreateNetworkRequest{Name: "n"})
+	refusal, ok := AsServiceRefusal(fmt.Errorf("wrapped: %w", err))
+	if !ok {
+		t.Fatalf("AsServiceRefusal(%v) = false", err)
+	}
+	if refusal.Refusal != RefusalReasonInsufficientScope || refusal.Scope != "networks:write" || refusal.Reason != "" ||
+		!refusal.IsForbidden() || refusal.IsPlanRefusal() || refusal.IsRetryable() {
+		t.Errorf("refusal = %+v", refusal)
+	}
+	if _, ok := AsPlanRefusal(err); ok {
+		t.Error("a service refusal was reported as a plan refusal")
+	}
+	if len(*got) != 1 {
+		t.Errorf("sent %d requests, want 1", len(*got))
+	}
+}
+
+func TestServiceRefusal_Reasons(t *testing.T) {
+	for _, r := range []RefusalReason{RefusalReasonMembersOnly, RefusalReasonInsufficientScope,
+		RefusalReasonNetworkRestricted, RefusalReasonTagNotAssignable, RefusalReasonSourceNotAllowed,
+		RefusalReasonRegularEnrollmentNotAllowed} {
+		e := parseAPIError(403, []byte(`{"status":403,"reason":"`+string(r)+`"}`))
+		if e.Refusal != r || !e.IsServiceRefusal() {
+			t.Errorf("%s: %+v", r, e)
+		}
+	}
+	// A member's 403 has no reason and is no service refusal.
+	if e := parseAPIError(403, []byte(`{"status":403,"detail":"suspended"}`)); e.IsServiceRefusal() {
+		t.Errorf("%+v", e)
+	}
+	// A plan refusal keeps its reason and has no Refusal.
+	if e := parseAPIError(402, []byte(`{"status":402,"reason":"plan_feature"}`)); e.Reason != PlanReasonPlanFeature || e.Refusal != "" {
+		t.Errorf("%+v", e)
+	}
+}

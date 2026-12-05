@@ -1,6 +1,6 @@
 // Package peercloak provides a typed Go SDK client for the PeerCloak API.
-// It handles authentication (Zitadel client credentials), pagination, retries,
-// and structured error handling.
+// It handles authentication (a service principal's API key or workload identity, or a
+// bearer token), pagination, retries, and structured error handling.
 package peercloak
 
 import (
@@ -12,9 +12,13 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
+
+// userAgent is sent with every request the SDK makes.
+const userAgent = "peercloak-go-sdk/1.0.0"
 
 // Client is the PeerCloak API client.
 type Client struct {
@@ -88,10 +92,17 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	// the rate limit.
 	repeatable := method != http.MethodPost
 
+	// An authenticator that caches tokens gets one chance to replace a token the API
+	// answered 401 to: the request is authenticated again and repeated at once, a POST
+	// included, since a 401 means it was not carried out. That repeat is not a retry.
+	invalidator, _ := c.auth.(Invalidator)
+	reauthenticated := false
+	repeatNow := false
+
 	// Execute with retry
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
-		if attempt > 0 {
+		if attempt > 0 && !repeatNow {
 			delay := retryDelay(attempt)
 			select {
 			case <-ctx.Done():
@@ -99,6 +110,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			case <-time.After(delay):
 			}
 		}
+		repeatNow = false
 
 		// Each attempt reads the body from the start.
 		var bodyReader io.Reader
@@ -114,7 +126,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", "peercloak-go-sdk/1.0.0")
+		req.Header.Set("User-Agent", userAgent)
 
 		// Authenticate
 		if err := c.auth.Authenticate(ctx, req); err != nil {
@@ -151,6 +163,14 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 				}
 			}
 			return nil
+		}
+
+		if resp.StatusCode == http.StatusUnauthorized && invalidator != nil && !reauthenticated {
+			reauthenticated = true
+			invalidator.Invalidate(strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
+			repeatNow = true
+			attempt--
+			continue
 		}
 
 		// Handle errors

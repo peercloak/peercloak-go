@@ -23,7 +23,40 @@ type APIError struct {
 	// refusal about a number. Nil otherwise.
 	Limit   *int `json:"limit,omitempty"`
 	Current *int `json:"current,omitempty"`
+
+	// Refusal is set when the API refused a service principal (status 403): why its
+	// access token does not allow the request. Empty otherwise, and always empty for a
+	// member. The problem document carries it in the same "reason" member as a plan
+	// refusal's Reason; the status tells them apart.
+	Refusal RefusalReason `json:"-"`
+	// Scope is the scope the request needs, on a RefusalReasonInsufficientScope refusal.
+	Scope string `json:"scope,omitempty"`
 }
+
+// RefusalReason says why the API refused a service principal's request. The controller
+// answers such a request with 403 Forbidden.
+type RefusalReason string
+
+// The reasons a service principal refusal can carry.
+const (
+	// RefusalReasonMembersOnly: the operation is open only to members, never to a service
+	// principal, such as managing service principals and their credentials.
+	RefusalReasonMembersOnly RefusalReason = "members_only"
+	// RefusalReasonInsufficientScope: the token's scopes do not include the one the
+	// operation needs, named in APIError.Scope.
+	RefusalReasonInsufficientScope RefusalReason = "insufficient_scope"
+	// RefusalReasonNetworkRestricted: the operation reaches a network the token is not
+	// granted, or lists the whole organization when the token is limited to networks.
+	RefusalReasonNetworkRestricted RefusalReason = "network_restricted"
+	// RefusalReasonTagNotAssignable: the request sets a node tag the token may not set.
+	RefusalReasonTagNotAssignable RefusalReason = "tag_not_assignable"
+	// RefusalReasonSourceNotAllowed: the request came from an address outside the
+	// credential's source ranges.
+	RefusalReasonSourceNotAllowed RefusalReason = "source_not_allowed"
+	// RefusalReasonRegularEnrollmentNotAllowed: the request would create or credential a
+	// regular (non-ephemeral) node, which the principal is not allowed to do.
+	RefusalReasonRegularEnrollmentNotAllowed RefusalReason = "regular_enrollment_not_allowed"
+)
 
 // PlanReason says why the organization's plan refused a request. The controller answers
 // such a request with 402 Payment Required; permission and suspension refusals are 403.
@@ -82,6 +115,13 @@ func (e *APIError) IsForbidden() bool {
 	return e.Status == 403
 }
 
+// IsServiceRefusal returns true if the error refuses a service principal: Refusal says
+// why. Asking a member to change the principal's grant, or calling from an allowed
+// address, is the remedy; retrying is not.
+func (e *APIError) IsServiceRefusal() bool {
+	return e.Status == 403 && e.Refusal != ""
+}
+
 // IsPlanRefusal returns true if the error is a 402: the organization's plan refused the
 // request. Reason says why. Upgrading the plan, or removing something, is the remedy;
 // retrying is not.
@@ -113,12 +153,31 @@ func parseAPIError(statusCode int, body []byte) *APIError {
 	if apiErr.Status == 0 {
 		apiErr.Status = statusCode
 	}
+	// One "reason" member serves both kinds of refusal: it is a plan reason on a 402
+	// and a service principal refusal on a 403, and neither on any other status.
+	switch apiErr.Status {
+	case 402:
+	case 403:
+		apiErr.Refusal = RefusalReason(apiErr.Reason)
+		apiErr.Reason = ""
+	default:
+		apiErr.Reason = ""
+	}
 	return &apiErr
 }
 
 // AsPlanRefusal returns the APIError that err is or wraps when it is a plan refusal.
 func AsPlanRefusal(err error) (*APIError, bool) {
 	if apiErr, ok := IsAPIError(err); ok && apiErr.IsPlanRefusal() {
+		return apiErr, true
+	}
+	return nil, false
+}
+
+// AsServiceRefusal returns the APIError that err is or wraps when it refuses a service
+// principal.
+func AsServiceRefusal(err error) (*APIError, bool) {
+	if apiErr, ok := IsAPIError(err); ok && apiErr.IsServiceRefusal() {
 		return apiErr, true
 	}
 	return nil, false
