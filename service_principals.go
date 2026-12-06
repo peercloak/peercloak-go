@@ -3,6 +3,7 @@ package peercloak
 import (
 	"context"
 	"fmt"
+	"net/url"
 )
 
 // Service principals, their API keys and their federated credentials are managed by a
@@ -316,6 +317,87 @@ func (c *Client) EnableAPIKey(ctx context.Context, principalID, keyID string) (*
 // RevokeAPIKey revokes a key for good, with its live access tokens.
 func (c *Client) RevokeAPIKey(ctx context.Context, principalID, keyID string) (*APIKeyStatusChange, error) {
 	return c.apiKeyStatus(ctx, principalID, keyID, "revoke")
+}
+
+// ---- Access tokens ----
+
+// AccessToken is a live access token of a principal: neither expired nor revoked. It
+// never contains the token or its hash.
+type AccessToken struct {
+	ID             string `json:"id"`
+	CredentialID   string `json:"credential_id"`
+	CredentialKind string `json:"credential_kind"` // key or federated
+	CredentialName string `json:"credential_name"`
+	IssuedAt       string `json:"issued_at"`
+	ExpiresAt      string `json:"expires_at"`
+	// RequestedScopes are the scopes the token request asked for; nil when it sent none.
+	RequestedScopes []string `json:"requested_scopes"`
+	SourceIP        *string  `json:"source_ip"`
+	// Issuer and Subject are the workload token's, for a token a federated credential
+	// obtained; empty otherwise.
+	Issuer  string `json:"issuer,omitempty"`
+	Subject string `json:"subject,omitempty"`
+}
+
+// accessTokensPageSize is the largest page the list returns.
+const accessTokensPageSize = 2000
+
+// ListAccessTokens lists a principal's live access tokens, newest first, reading every
+// page. A non-empty credentialID limits the list to that credential of the principal.
+func (c *Client) ListAccessTokens(ctx context.Context, principalID, credentialID string) ([]*AccessToken, error) {
+	out := []*AccessToken{}
+	cursor := ""
+	for {
+		q := url.Values{"limit": {fmt.Sprint(accessTokensPageSize)}}
+		if credentialID != "" {
+			q.Set("credential_id", credentialID)
+		}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page struct {
+			Data []*AccessToken `json:"data"`
+			Meta CursorMeta     `json:"meta"`
+		}
+		if err := c.do(ctx, "GET", principalPath(principalID)+"/tokens", q, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Data...)
+		if !page.Meta.HasMore || page.Meta.NextCursor == "" || page.Meta.NextCursor == cursor {
+			return out, nil
+		}
+		cursor = page.Meta.NextCursor
+	}
+}
+
+// RevokeAccessToken revokes one of the organization's access tokens by ID. It returns
+// false when the token had already expired or been revoked, which changes nothing. A
+// token that is not the organization's is an *APIError with status 404.
+func (c *Client) RevokeAccessToken(ctx context.Context, tokenID string) (bool, error) {
+	var out struct {
+		Revoked bool `json:"revoked"`
+	}
+	if err := c.do(ctx, "DELETE", "/api/v1/access-tokens/"+seg(tokenID), nil, nil, &out); err != nil {
+		return false, err
+	}
+	return out.Revoked, nil
+}
+
+// RevokeAccessTokens revokes every live access token of a principal, or of one of its
+// credentials when credentialID is not empty, and returns how many. The principal and
+// its credentials stay enabled and can obtain new tokens: disable them to stop that.
+func (c *Client) RevokeAccessTokens(ctx context.Context, principalID, credentialID string) (int, error) {
+	var body any
+	if credentialID != "" {
+		body = map[string]string{"credential_id": credentialID}
+	}
+	var out struct {
+		RevokedTokens int `json:"revoked_tokens"`
+	}
+	if err := c.do(ctx, "POST", principalPath(principalID)+"/tokens/revoke", nil, body, &out); err != nil {
+		return 0, err
+	}
+	return out.RevokedTokens, nil
 }
 
 // ---- Federated credentials ----
