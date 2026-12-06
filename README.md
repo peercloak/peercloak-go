@@ -72,6 +72,13 @@ Zitadel service accounts only and is not a supported way to call the API.
 By default the client calls `https://api.peercloak.com`. Pass `peercloak.WithBaseURL` for another
 endpoint and `peercloak.WithHTTPClient` for your own HTTP client.
 
+The SDK's own HTTP clients follow no redirect: a redirect answer is an error that wraps
+`peercloak.ErrRedirectRefused`, returned without a retry. That covers the default client of
+`NewClient`, the one `ExchangeEnrollmentToken` uses when given `nil`, and the token requests.
+A client passed to `WithHTTPClient` (or to `ExchangeEnrollmentToken`) is used as it is, with its
+own `CheckRedirect`; Go's default follows redirects and keeps the `Authorization` header for the
+same host name on any port or scheme, so set `CheckRedirect` to refuse them if you pass one.
+
 A request refused by the rate limit is retried, and so is a server error on any request except a
 POST. Errors from the API are returned as `*peercloak.APIError`.
 

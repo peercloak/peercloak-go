@@ -4,7 +4,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 )
+
+// ErrRedirectRefused is the error, inside the returned error, when the API answers a
+// request from one of the SDK's own HTTP clients with a redirect. The SDK follows no
+// redirect: the API does not send one, and following it could hand a credential to
+// another host. Test for it with errors.Is.
+var ErrRedirectRefused = errors.New("peercloak: the server answered with a redirect, which the SDK does not follow")
+
+// refuseRedirects is the CheckRedirect of the SDK's own HTTP clients: the general client
+// from NewClient, the one ExchangeEnrollmentToken uses when given none, and the
+// deprecated NewClientCredentials. Go keeps the Authorization header across a redirect
+// to the same host name on another port or over plain http, and a 307 or 308 re-sends
+// the body, which may hold a workload token or a secret. An error, rather than
+// http.ErrUseLastResponse, says what happened: with ErrUseLastResponse the caller would
+// get a 3xx answer as an APIError with no problem document to explain it.
+func refuseRedirects(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("%w (to %s)", ErrRedirectRefused, req.URL.Host)
+}
 
 // APIError represents an error response from the PeerCloak API.
 // It follows RFC 7807 Problem Details format.

@@ -40,7 +40,7 @@ func NewClientCredentials(clientID, clientSecret, tokenURL string) *ClientCreden
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
 		TokenURL:     tokenURL,
-		httpClient:   &http.Client{Timeout: 10 * time.Second},
+		httpClient:   &http.Client{Timeout: 10 * time.Second, CheckRedirect: refuseRedirects},
 	}
 }
 

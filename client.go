@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,7 +35,12 @@ type Client struct {
 // ClientOption configures the client.
 type ClientOption func(*Client)
 
-// WithHTTPClient sets a custom HTTP client.
+// WithHTTPClient sets a custom HTTP client, used as it is. The SDK's default client
+// follows no redirect (a redirect is an error that wraps ErrRedirectRefused); a client
+// passed here keeps its own CheckRedirect, and Go's default follows up to 10 redirects,
+// keeping the Authorization header for the same host name on any port or scheme. Set
+// CheckRedirect on it to refuse them too. The token requests of NewAPIKey and
+// NewWorkloadIdentity use the SDK's own client whatever is passed here.
 func WithHTTPClient(c *http.Client) ClientOption {
 	return func(cl *Client) {
 		cl.httpClient = c
@@ -53,7 +59,8 @@ func NewClient(auth Authenticator, opts ...ClientOption) *Client {
 	c := &Client{
 		baseURL: "https://api.peercloak.com",
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout:       30 * time.Second,
+			CheckRedirect: refuseRedirects,
 		},
 		auth: auth,
 	}
@@ -136,7 +143,8 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("request failed: %w", err)
-			if !repeatable {
+			// A redirect answers the same way each time; repeating the request would not help.
+			if !repeatable || errors.Is(err, ErrRedirectRefused) {
 				return lastErr
 			}
 			continue

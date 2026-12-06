@@ -186,7 +186,7 @@ type originToken struct {
 
 // errRedirectRefused is returned when the metadata or token endpoint answers with a
 // redirect.
-var errRedirectRefused = errors.New("the API answered with a redirect, which is not followed for a token request")
+var errRedirectRefused = fmt.Errorf("%w for a token request", ErrRedirectRefused)
 
 // refuseRedirect is the token cache client's CheckRedirect. A followed 307 or 308 would
 // re-send the token request's body, which holds a workload token, to whatever host the

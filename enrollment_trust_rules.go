@@ -179,11 +179,12 @@ type ExchangedToken struct {
 // ExchangeEnrollmentToken exchanges a workload's identity token for an ephemeral
 // registration token under a trust rule. It is a package function because the exchange
 // takes no API credential: the workload token is the authority. baseURL is the
-// controller's API URL; httpClient may be nil. A refusal is an *APIError with status 401
+// controller's API URL; httpClient may be nil, and the SDK's client then follows no
+// redirect (ErrRedirectRefused); a client passed in keeps its own redirect policy. A refusal is an *APIError with status 401
 // whatever the reason; 429 means the rule's hourly limit, and 503 a fault worth retrying.
 func ExchangeEnrollmentToken(ctx context.Context, httpClient *http.Client, baseURL, ruleID, workloadToken string) (*ExchangedToken, error) {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: refuseRedirects}
 	}
 	u, err := url.Parse(strings.TrimRight(baseURL, "/") + "/api/v1/enroll/oidc")
 	if err != nil {
