@@ -56,8 +56,11 @@ type Node struct {
 	// ExitClient is the node's last report about the exit it uses; nil until it
 	// sends one.
 	ExitClient *NodeExitClient `json:"exit_client,omitempty"`
-	CreatedAt  string          `json:"created_at"`
-	UpdatedAt  string          `json:"updated_at"`
+	// PolicyEnforcement is whether the node's agent enforces its access policy; nil
+	// until the agent reports. A node that does not enforce it is still a peer.
+	PolicyEnforcement *NodePolicyEnforcement `json:"policy_enforcement,omitempty"`
+	CreatedAt         string                 `json:"created_at"`
+	UpdatedAt         string                 `json:"updated_at"`
 	// Ephemeral nodes are removed by the controller after sustained heartbeat silence.
 	// The registration token decides it; it never changes.
 	Ephemeral bool `json:"ephemeral"`
@@ -123,6 +126,17 @@ type NodeExitClient struct {
 	PolicyID      string `json:"policy_id,omitempty"`
 	PolicyVersion int64  `json:"policy_version,omitempty"`
 	UpdatedAt     string `json:"updated_at,omitempty"`
+}
+
+// NodePolicyEnforcement is what a node's agent last reported about its access policy.
+type NodePolicyEnforcement struct {
+	// Enforced is false when the agent does not enforce the policy it was sent.
+	Enforced bool `json:"enforced"`
+	// Reason is text from the agent saying why it does not enforce the policy; empty
+	// when it does. Show it as text.
+	Reason string `json:"reason,omitempty"`
+	// Since is when the node started enforcing the policy, or stopped, in RFC 3339.
+	Since string `json:"since,omitempty"`
 }
 
 // CreateNodeRequest is the input for registering a node.
