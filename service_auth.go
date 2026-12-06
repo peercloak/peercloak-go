@@ -38,7 +38,9 @@ const maxTokenFileBytes = 64 << 10
 
 // TokenFile is a TokenSource that reads the token from a file on each call, such as a
 // Kubernetes projected service account token, which the platform rewrites before it
-// expires. Surrounding white space is removed.
+// expires. Surrounding white space is removed. The path must name a regular file, or a
+// symbolic link to one, of at most 64 KiB: a FIFO, a device or a directory is refused
+// before it is opened, so a misconfigured path cannot block the exchange.
 //
 // The file holds the same token until it is rewritten, so several exchanges may present
 // one token. A federated credential accepts that unless it is single_use; with a
@@ -46,12 +48,30 @@ const maxTokenFileBytes = 64 << 10
 // exchanges are refused.
 func TokenFile(path string) TokenSource {
 	return func(_ context.Context) (string, error) {
+		// Stat follows a symbolic link; a FIFO would block the open itself.
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", fmt.Errorf("read token file: %w", err)
+		}
+		if err := checkTokenFile(path, info); err != nil {
+			return "", err
+		}
 		f, err := os.Open(path)
 		if err != nil {
 			return "", fmt.Errorf("read token file: %w", err)
 		}
 		defer f.Close()
+		// The file may have been replaced between the two calls: check what was opened.
+		if info, err = f.Stat(); err != nil {
+			return "", fmt.Errorf("read token file %s: %w", path, err)
+		}
+		if err := checkTokenFile(path, info); err != nil {
+			return "", err
+		}
 		raw, err := readLimited(f, maxTokenFileBytes)
+		if errors.Is(err, errResponseTooLarge) {
+			return "", fmt.Errorf("token file %s is larger than %d bytes", path, maxTokenFileBytes)
+		}
 		if err != nil {
 			return "", fmt.Errorf("read token file %s: %w", path, err)
 		}
@@ -61,6 +81,17 @@ func TokenFile(path string) TokenSource {
 		}
 		return token, nil
 	}
+}
+
+// checkTokenFile refuses a token file that is not a regular file or is too large.
+func checkTokenFile(path string, info os.FileInfo) error {
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("token file %s is not a regular file (%s)", path, info.Mode().Type())
+	}
+	if info.Size() > maxTokenFileBytes {
+		return fmt.Errorf("token file %s is larger than %d bytes", path, maxTokenFileBytes)
+	}
+	return nil
 }
 
 // NewAPIKey authenticates as a service principal with one of its API keys: the key's ID
@@ -153,12 +184,26 @@ type originToken struct {
 	renewAt       time.Time
 }
 
+// errRedirectRefused is returned when the metadata or token endpoint answers with a
+// redirect.
+var errRedirectRefused = errors.New("the API answered with a redirect, which is not followed for a token request")
+
+// refuseRedirect is the token cache client's CheckRedirect. A followed 307 or 308 would
+// re-send the token request's body, which holds a workload token, to whatever host the
+// Location names, and Go keeps the Authorization header, which holds an API key's
+// secret, across a redirect to the same host name on another port or scheme. The
+// metadata request does not follow one either, so the document always comes from the
+// API's origin.
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return errRedirectRefused
+}
+
 func newTokenCache(clientID, grant string, request requestFunc) *tokenCache {
 	return &tokenCache{
 		clientID:   clientID,
 		grant:      grant,
 		request:    request,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
+		httpClient: &http.Client{Timeout: 10 * time.Second, CheckRedirect: refuseRedirect},
 		now:        time.Now,
 		origins:    map[string]*originToken{},
 	}

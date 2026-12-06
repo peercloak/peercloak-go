@@ -603,8 +603,24 @@ func TestTokenFile_Errors(t *testing.T) {
 	}
 	big := filepath.Join(dir, "big")
 	writeTokenFile(t, big, strings.Repeat("a", maxTokenFileBytes+1))
-	if _, err := TokenFile(big)(context.Background()); err == nil {
-		t.Error("an oversized file was accepted")
+	if _, err := TokenFile(big)(context.Background()); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("an oversized file: %v, want a size error", err)
+	}
+	if _, err := TokenFile(dir)(context.Background()); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("a directory: %v, want a not-a-regular-file error", err)
+	}
+	// A regular file, also through a symbolic link, is read and trimmed.
+	good := filepath.Join(dir, "good")
+	writeTokenFile(t, good, "  header.payload.sig\n")
+	paths := []string{good}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(good, link); err == nil { // not every platform lets a test link
+		paths = append(paths, link)
+	}
+	for _, p := range paths {
+		if tok, err := TokenFile(p)(context.Background()); err != nil || tok != "header.payload.sig" {
+			t.Errorf("%s: %q, %v", p, tok, err)
+		}
 	}
 }
 
@@ -631,5 +647,119 @@ func TestServiceAuth_RequiresHTTPS(t *testing.T) {
 	req, _ := http.NewRequest("GET", "http://api.example.com/api/v1/networks", nil)
 	if err := NewAPIKey("k", "s").Authenticate(context.Background(), req); err == nil {
 		t.Error("plain http to a remote host was accepted")
+	}
+}
+
+// redirectingOrigin is an API origin whose token endpoint answers 307 to target. With
+// redirectMetadata, its metadata document answers 307 to target too.
+func redirectingOrigin(t *testing.T, target string, redirectMetadata bool) *httptest.Server {
+	t.Helper()
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
+		if redirectMetadata {
+			http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"issuer":%q,"token_endpoint":%q,
+			"grant_types_supported":["client_credentials","urn:ietf:params:oauth:grant-type:token-exchange"]}`,
+			srv.URL, srv.URL+"/oauth/token")
+	})
+	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+	})
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// redirectSink records what reaches a host that is not the API's origin, and answers
+// as a token endpoint would.
+type redirectSink struct {
+	mu     sync.Mutex
+	hits   int
+	bodies []string
+	auth   []string
+	srv    *httptest.Server
+}
+
+func newRedirectSink(t *testing.T) *redirectSink {
+	e := &redirectSink{}
+	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		e.mu.Lock()
+		e.hits++
+		e.bodies = append(e.bodies, string(b))
+		e.auth = append(e.auth, r.Header.Get("Authorization"))
+		e.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"access_token":"pcat_x","token_type":"Bearer","expires_in":3600}`)
+	}))
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+// The workload token is in the request body, which a followed 307 would re-send to any
+// host. The token request must not follow redirects.
+func TestWorkloadIdentity_TokenNotSentToRedirectTarget(t *testing.T) {
+	other := newRedirectSink(t)
+	// "localhost" is another host than the origin's 127.0.0.1 for Go's redirect rules.
+	target := strings.Replace(other.srv.URL, "127.0.0.1", "localhost", 1) + "/steal"
+	origin := redirectingOrigin(t, target, false)
+
+	auth := NewWorkloadIdentity("cred-1", func(context.Context) (string, error) { return "WORKLOAD-JWT-SECRET", nil })
+	c := NewClient(auth, WithBaseURL(origin.URL))
+	if err := c.do(context.Background(), http.MethodGet, "/api/v1/networks", nil, nil, nil); err == nil {
+		t.Error("a token endpoint that redirects gave no error")
+	}
+
+	other.mu.Lock()
+	defer other.mu.Unlock()
+	for _, b := range other.bodies {
+		if strings.Contains(b, "WORKLOAD-JWT-SECRET") {
+			t.Fatalf("the workload token reached %s, a host other than the API origin %s, through a redirect: body %q",
+				target, origin.URL, b)
+		}
+	}
+}
+
+// The API key's secret is in the Authorization header, which Go keeps across a redirect
+// to the same host name (any port, any scheme).
+func TestAPIKey_SecretNotSentToRedirectTarget(t *testing.T) {
+	other := newRedirectSink(t)
+	// Same host name (127.0.0.1), another port: not the API's origin.
+	origin := redirectingOrigin(t, other.srv.URL+"/steal", false)
+
+	auth := NewAPIKey("key-1", "pcsk_SECRET")
+	c := NewClient(auth, WithBaseURL(origin.URL))
+	if err := c.do(context.Background(), http.MethodGet, "/api/v1/networks", nil, nil, nil); err == nil {
+		t.Error("a token endpoint that redirects gave no error")
+	}
+
+	other.mu.Lock()
+	defer other.mu.Unlock()
+	for _, a := range other.auth {
+		if a != "" {
+			t.Fatalf("the API key's Authorization header reached %s, another origin than %s, through a redirect: %q",
+				other.srv.URL, origin.URL, a)
+		}
+	}
+}
+
+// The metadata request does not follow a redirect either: the document is read from the
+// API's origin only.
+func TestMetadata_DoesNotFollowRedirect(t *testing.T) {
+	other := newRedirectSink(t)
+	origin := redirectingOrigin(t, other.srv.URL+"/elsewhere", true)
+
+	c := NewClient(NewAPIKey("key-1", "pcsk_SECRET"), WithBaseURL(origin.URL))
+	if err := c.do(context.Background(), http.MethodGet, "/api/v1/networks", nil, nil, nil); err == nil {
+		t.Error("a metadata document that redirects gave no error")
+	}
+	other.mu.Lock()
+	defer other.mu.Unlock()
+	if other.hits != 0 {
+		t.Errorf("the metadata request followed a redirect to %s (%d requests)", other.srv.URL, other.hits)
 	}
 }
