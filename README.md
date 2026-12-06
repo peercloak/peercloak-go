@@ -39,6 +39,27 @@ func main() {
 }
 ```
 
+## Cloud accounts
+
+PeerCloak can deploy relays and exit nodes in an AWS account you connect. These calls
+are for members only: a service principal's API key is refused, so use a member's token
+(`NewStaticToken`). Connecting accounts and the deployment policy are owner-only.
+
+```go
+conn, err := client.CreateCloudConnection(ctx, "123456789012", "prod")
+// Apply conn.RoleKit in the account, then:
+conn, err = client.VerifyCloudConnection(ctx, conn.ID, "arn:aws:iam::123456789012:role/PeerCloakDeployRole")
+// Poll GetCloudConnection while conn.Verify.State is queued or running.
+
+dep, err := client.CreateCloudDeployment(ctx, networkID, &peercloak.CloudDeploymentRequest{
+	ConnectionID: conn.ID, Name: "edge-1", Mode: "both", Users: 50,
+})
+// Poll GetCloudDeployment until dep.Status is ready, or a failed status with Reason and Fix.
+```
+
+`CloudConnection.ExternalID` and the role kit's `external_id` variable are what the
+account's role trust policy requires: treat them as secrets and do not log them.
+
 ## Authentication
 
 Automation authenticates as a service principal, which an owner or admin creates in the
