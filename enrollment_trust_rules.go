@@ -51,7 +51,8 @@ type TrustRule struct {
 	Warnings []Warning `json:"warnings,omitempty"`
 }
 
-// TrustRuleFields are a rule's changeable fields. Nil leaves a field as it is.
+// TrustRuleFields are a rule's changeable fields. Nil leaves a field as it is. An empty,
+// non-nil NodeMetadata is sent, so an update with map[string]string{} removes every tag.
 type TrustRuleFields struct {
 	Name                   *string           `json:"name,omitempty"`
 	Subject                *string           `json:"subject,omitempty"`
@@ -69,6 +70,37 @@ type CreateTrustRuleRequest struct {
 	IssuerID  string `json:"issuer_id"`
 	NetworkID string `json:"network_id"`
 	TrustRuleFields
+}
+
+// trustRuleFieldsJSON is TrustRuleFields without its MarshalJSON method.
+type trustRuleFieldsJSON TrustRuleFields
+
+// nodeMetadataJSON is what a request sends as node_metadata: nil leaves it out, and an
+// empty map, which omitempty would drop, is sent as {}.
+func nodeMetadataJSON(m map[string]string) *map[string]string {
+	if m == nil {
+		return nil
+	}
+	return &m
+}
+
+// MarshalJSON sends NodeMetadata whenever it is not nil, empty included.
+func (f TrustRuleFields) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		trustRuleFieldsJSON
+		NodeMetadata *map[string]string `json:"node_metadata,omitempty"`
+	}{trustRuleFieldsJSON(f), nodeMetadataJSON(f.NodeMetadata)})
+}
+
+// MarshalJSON sends the issuer, the network and the fields; without it the embedded
+// fields' MarshalJSON would leave the issuer and the network out.
+func (r CreateTrustRuleRequest) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		IssuerID  string `json:"issuer_id"`
+		NetworkID string `json:"network_id"`
+		trustRuleFieldsJSON
+		NodeMetadata *map[string]string `json:"node_metadata,omitempty"`
+	}{r.IssuerID, r.NetworkID, trustRuleFieldsJSON(r.TrustRuleFields), nodeMetadataJSON(r.NodeMetadata)})
 }
 
 // TrustRuleTestResult is each check a token passed or failed under a rule.

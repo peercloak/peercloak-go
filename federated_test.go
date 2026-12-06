@@ -107,3 +107,42 @@ func TestListNodesEnrolledByFilter(t *testing.T) {
 		t.Errorf("query %q", query)
 	}
 }
+
+// An empty NodeMetadata is sent, so an update can remove every tag; nil leaves the tags
+// out of the request. The create request keeps its issuer and network.
+func TestTrustRuleNodeMetadataEmptyIsSent(t *testing.T) {
+	enabled := false
+	for _, tc := range []struct {
+		name   string
+		fields TrustRuleFields
+		want   string
+	}{
+		{"nil leaves the tags", TrustRuleFields{Enabled: &enabled}, `{"enabled":false}`},
+		{"empty clears them", TrustRuleFields{NodeMetadata: map[string]string{}}, `{"node_metadata":{}}`},
+		{"tags set them", TrustRuleFields{NodeMetadata: map[string]string{"role": "ci"}}, `{"node_metadata":{"role":"ci"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, got := relayServer(t, http.StatusOK, `{"data":{"id":"r1"}}`)
+			if _, err := client.UpdateTrustRule(context.Background(), "r1", &tc.fields); err != nil {
+				t.Fatal(err)
+			}
+			if (*got)[0] != (relayRequest{"PATCH", "/api/v1/enrollment-trust-rules/r1", tc.want}) {
+				t.Errorf("sent %+v, want body %s", (*got)[0], tc.want)
+			}
+		})
+	}
+
+	name := "ci"
+	body, err := json.Marshal(&CreateTrustRuleRequest{IssuerID: "i1", NetworkID: "n1",
+		TrustRuleFields: TrustRuleFields{Name: &name, NodeMetadata: map[string]string{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"issuer_id":"i1","network_id":"n1","name":"ci","node_metadata":{}}`; string(body) != want {
+		t.Errorf("create sent %s, want %s", body, want)
+	}
+	body, _ = json.Marshal(CreateTrustRuleRequest{IssuerID: "i1", NetworkID: "n1"})
+	if want := `{"issuer_id":"i1","network_id":"n1"}`; string(body) != want {
+		t.Errorf("create without fields sent %s, want %s", body, want)
+	}
+}
