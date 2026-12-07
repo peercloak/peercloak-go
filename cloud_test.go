@@ -153,21 +153,22 @@ func TestGetRelayDeployKit(t *testing.T) {
 const deploymentJSON = `{"data":{"id":"d1","network_id":"n1","connection_id":"c1","relay_id":"r1","name":"edge",
 	"mode":"exit","region":"us-east-1","size_class":"S","instance_type":"t4g.small","arch":"arm64","users":10,
 	"status":"ready","drift":["INSTANCE_STOPPED"],"recommended_size":"M","image_update_available":true,
-	"exit_policy":{"policy_id":"p1","position":"backup","attached":true},
+	"exit_policy":{"policy_id":"p1","position":"backup","attached":true,"create_baseline_allow":true},
 	"created_by":"u","created_at":"a","updated_at":"b"},"warnings":["offline briefly"]}`
 
 func TestCloudDeployments(t *testing.T) {
 	ctx := context.Background()
+	yes := true
 	client, got := cloudServer(t, http.StatusAccepted, deploymentJSON)
 	d, err := client.CreateCloudDeployment(ctx, "n1", &CloudDeploymentRequest{ConnectionID: "c1", Name: "edge",
-		Mode: "exit", Users: 10, ExitPolicy: &CloudDeploymentExitPolicy{PolicyID: "p1"}})
+		Mode: "exit", Users: 10, ExitPolicy: &CloudDeploymentExitPolicy{PolicyID: "p1", CreateBaselineAllow: new(bool)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := &CloudDeployment{ID: "d1", NetworkID: "n1", ConnectionID: "c1", RelayID: "r1", Name: "edge", Mode: "exit",
 		Region: "us-east-1", SizeClass: "S", InstanceType: "t4g.small", Arch: "arm64", Users: 10, Status: "ready",
 		Drift: []string{"INSTANCE_STOPPED"}, RecommendedSize: "M", ImageUpdateAvailable: true,
-		ExitPolicy: &CloudDeploymentExitPolicy{PolicyID: "p1", Position: "backup", Attached: true},
+		ExitPolicy: &CloudDeploymentExitPolicy{PolicyID: "p1", Position: "backup", Attached: true, CreateBaselineAllow: &yes},
 		CreatedBy:  "u", CreatedAt: "a", UpdatedAt: "b", Warnings: []string{"offline briefly"}}
 	if !reflect.DeepEqual(d, want) {
 		t.Errorf("deployment: %+v\nwant %+v", d, want)
@@ -185,7 +186,7 @@ func TestCloudDeployments(t *testing.T) {
 	}
 	base := "/api/v1/networks/n1/cloud-deployments"
 	sent(t, got,
-		cloudRequest{"POST", base, "", `{"connection_id":"c1","name":"edge","mode":"exit","users":10,"exit_policy":{"policy_id":"p1"}}`},
+		cloudRequest{"POST", base, "", `{"connection_id":"c1","name":"edge","mode":"exit","users":10,"exit_policy":{"policy_id":"p1","create_baseline_allow":false}}`},
 		cloudRequest{"GET", base + "/d1", "", ""},
 		cloudRequest{"POST", base + "/d1/replace", "", ""},
 		cloudRequest{"POST", base + "/d1/resize", "", `{"size_class":"M"}`},

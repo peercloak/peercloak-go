@@ -374,9 +374,13 @@ type CloudDeploymentRequest struct {
 
 // CloudDeploymentExitPolicy names the exit policy a deployed exit joins. Position is
 // backup (default) or primary, which needs the role that manages policies.
+// CreateBaselineAllow is required when the network has no access rules and the policy
+// manages its allow rules: true also creates a rule that keeps all traffic allowed,
+// false denies what no rule allows. It needs the role that manages policies.
 type CloudDeploymentExitPolicy struct {
-	PolicyID string `json:"policy_id"`
-	Position string `json:"position,omitempty"`
+	PolicyID            string `json:"policy_id"`
+	Position            string `json:"position,omitempty"`
+	CreateBaselineAllow *bool  `json:"create_baseline_allow,omitempty"`
 	// Read only: whether the exit was added, or why not.
 	Attached bool   `json:"attached,omitempty"`
 	Warning  string `json:"warning,omitempty"`
