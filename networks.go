@@ -85,17 +85,18 @@ func (s *NetworksService) ApplyDesiredState(ctx context.Context, networkID strin
 	return &resp.Data, nil
 }
 
-// ListAll is a pagination iterator that fetches all networks.
-func (s *NetworksService) ListAll(ctx context.Context, sort string) iter {
-	return iter{
+// ListAll returns an iterator over all networks, fetching them a page at a time.
+func (s *NetworksService) ListAll(ctx context.Context, sort string) *NetworkIterator {
+	return &NetworkIterator{
 		fetch: func(cursor string) ([]*Network, *CursorMeta, error) {
 			return s.List(ctx, &ListOptions{Cursor: cursor, Limit: 100, Sort: sort})
 		},
 	}
 }
 
-// iter provides an iterator pattern for paginating through results.
-type iter struct {
+// NetworkIterator pages through networks; ListAll returns one. Call Next until it
+// returns nil, nil.
+type NetworkIterator struct {
 	fetch  func(cursor string) ([]*Network, *CursorMeta, error)
 	cursor string
 	done   bool
@@ -105,7 +106,7 @@ type iter struct {
 
 // Next returns the next network in the iteration.
 // Returns nil, nil when iteration is complete.
-func (it *iter) Next() (*Network, error) {
+func (it *NetworkIterator) Next() (*Network, error) {
 	if it.bufIdx < len(it.buf) {
 		n := it.buf[it.bufIdx]
 		it.bufIdx++
