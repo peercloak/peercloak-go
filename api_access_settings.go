@@ -127,7 +127,10 @@ type MeOrganization struct {
 	Name   string `json:"name"`
 	Plan   string `json:"plan"`
 	Status string `json:"status"`
-	// Features are the switches as they apply, keyed by flag name.
+	// Features are the switches as they apply, keyed by flag name. For the API
+	// switches (APISwitchAccess, APISwitchKeys, APISwitchFederation) the value is the
+	// effective state, whether the switch is on after every layer, not whether the
+	// platform permits it; APISwitches gives the layers and why one is off.
 	Features map[string]bool `json:"features"`
 	// APISwitches is each API switch, keyed APISwitchAccess, APISwitchKeys and
 	// APISwitchFederation.
