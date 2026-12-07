@@ -49,6 +49,15 @@ type APIError struct {
 	Refusal RefusalReason `json:"-"`
 	// Scope is the scope the request needs, on a RefusalReasonInsufficientScope refusal.
 	Scope string `json:"scope,omitempty"`
+
+	// SwitchRefusal is set when UpdateAPIAccessSettings refused to turn a switch on
+	// (status 401 or 403): platform_stop, operator_off, mfa_enrollment_required or
+	// fresh_auth_required. Match it with errors.Is against ErrAPISwitchPlatformStop,
+	// ErrAPISwitchOperatorOff, ErrMFAEnrollmentRequired or ErrFreshAuthRequired.
+	SwitchRefusal string `json:"-"`
+	// MaxAge is how recent, in seconds, the sign-in must be on a fresh_auth_required
+	// refusal. Zero otherwise.
+	MaxAge int `json:"max_age,omitempty"`
 }
 
 // RefusalReason says why the API refused a service principal's request. The controller
@@ -173,6 +182,11 @@ func parseAPIError(statusCode int, body []byte) *APIError {
 	}
 	// One "reason" member serves both kinds of refusal: it is a plan reason on a 402
 	// and a service principal refusal on a 403, and neither on any other status.
+	if r, ok := switchRefusals[string(apiErr.Reason)]; ok && r.status == apiErr.Status {
+		apiErr.SwitchRefusal = string(apiErr.Reason)
+		apiErr.Reason = ""
+		return &apiErr
+	}
 	switch apiErr.Status {
 	case 402:
 	case 403:

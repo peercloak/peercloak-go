@@ -39,6 +39,30 @@ func main() {
 }
 ```
 
+## API switches
+
+An owner turns service principals, API keys and API federation on and off for the
+organization. Members only, with a member's token; a service principal is refused.
+
+```go
+on := true
+s, err := client.UpdateAPIAccessSettings(ctx, &peercloak.UpdateAPIAccessSettingsRequest{
+	APIFederationEnabled: &on, // nil fields are unchanged
+})
+switch {
+case errors.Is(err, peercloak.ErrFreshAuthRequired):
+	// Sign in again (with MFA) and retry within 15 minutes.
+case errors.Is(err, peercloak.ErrMFAEnrollmentRequired):
+	// Enrol multi-factor authentication first.
+case errors.Is(err, peercloak.ErrAPISwitchPlatformStop), errors.Is(err, peercloak.ErrAPISwitchOperatorOff):
+	// PeerCloak has turned the switch off; the owner cannot turn it on.
+}
+fmt.Println(s.Switches[peercloak.APISwitchFederation].Effective)
+```
+
+`GetAPIAccessSettings` and `GetMe` (`Organization.APISwitches`) report each switch's
+owner setting, whether it is on, and why not (`APISwitchReason`).
+
 ## Cloud accounts
 
 PeerCloak can deploy relays and exit nodes in an AWS account you connect. These calls
