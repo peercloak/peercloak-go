@@ -18,8 +18,9 @@ import (
 	"time"
 )
 
-// userAgent is sent with every request the SDK makes.
-const userAgent = "peercloak-go-sdk/1.0.0"
+// userAgent is sent with every request the SDK makes. It names no version: the SDK has no
+// version constant, and a wrong one would mislead.
+const userAgent = "peercloak-go"
 
 // Client is the PeerCloak API client.
 type Client struct {
@@ -37,10 +38,10 @@ type ClientOption func(*Client)
 
 // WithHTTPClient sets a custom HTTP client, used as it is. The SDK's default client
 // follows no redirect (a redirect is an error that wraps ErrRedirectRefused); a client
-// passed here keeps its own CheckRedirect, and Go's default follows up to 10 redirects,
-// keeping the Authorization header for the same host name on any port or scheme. Set
-// CheckRedirect on it to refuse them too. The token requests of NewAPIKey and
-// NewWorkloadIdentity use the SDK's own client whatever is passed here.
+// passed here keeps its own CheckRedirect. Go's default follows up to 10 redirects and
+// keeps the Authorization header for the same host name on another port or over plain
+// http, so set CheckRedirect on it to refuse redirects too. The token requests of
+// NewAPIKey and NewWorkloadIdentity use the SDK's own client whatever is passed here.
 func WithHTTPClient(c *http.Client) ClientOption {
 	return func(cl *Client) {
 		cl.httpClient = c
@@ -94,14 +95,10 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		}
 	}
 
-	// A POST that failed may still have been carried out, so sending it again could
-	// create a second resource. It is repeated only when the server refused it for
-	// the rate limit.
+	// A POST is repeated only when the rate limit refused it.
 	repeatable := method != http.MethodPost
 
-	// An authenticator that caches tokens gets one chance to replace a token the API
-	// answered 401 to: the request is authenticated again and repeated at once, a POST
-	// included, since a 401 means it was not carried out. That repeat is not a retry.
+	// After a 401, the request is authenticated again and repeated once.
 	invalidator, _ := c.auth.(Invalidator)
 	reauthenticated := false
 	repeatNow := false
@@ -143,7 +140,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("request failed: %w", err)
-			// A redirect answers the same way each time; repeating the request would not help.
+			// A redirect is not retried.
 			if !repeatable || errors.Is(err, ErrRedirectRefused) {
 				return lastErr
 			}

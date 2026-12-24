@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-// A customer relay is a TURN relay, an exit node host, or both, that runs on an instance
-// in the customer's own cloud account. A relay belongs to one network, or to the
+// A customer relay is a relay, an exit node, or both, that runs on an instance in the
+// customer's own cloud account. A relay belongs to one network, or to the
 // organization, in which case it serves every network of it.
 //
 // Registering a relay does not start an instance. It returns a single-use enrollment
@@ -24,12 +24,11 @@ type Relay struct {
 	// Mode is relay, exit or both.
 	Mode string `json:"mode"`
 	// Status is pending, online or offline. StatusDetail says why a relay is offline.
-	Status       string `json:"status"`
-	StatusDetail string `json:"status_detail,omitempty"`
-	PublicIP     string `json:"public_ip,omitempty"`
-	RelayVersion string `json:"relay_version,omitempty"`
-	// KeyGeneration is 0 until the relay first enrolls.
-	KeyGeneration int `json:"key_generation"`
+	Status        string `json:"status"`
+	StatusDetail  string `json:"status_detail,omitempty"`
+	PublicIP      string `json:"public_ip,omitempty"`
+	RelayVersion  string `json:"relay_version,omitempty"`
+	KeyGeneration int    `json:"key_generation"`
 	// NodeID is the exit node of a relay of mode exit or both.
 	NodeID     string `json:"node_id,omitempty"`
 	EnrolledAt string `json:"enrolled_at,omitempty"`
@@ -136,15 +135,15 @@ func (c *Client) GetRelay(ctx context.Context, networkID, relayID string) (*Rela
 }
 
 // DeleteRelay removes a network's relay and, if it hosts an exit node, that node. It
-// does not stop the instance: credentials already issued can open new connections on it
-// for at most 1 hour, and connections already open can continue for at most 24 hours.
+// does not stop the instance, and credentials already issued for it may keep working
+// for a limited time.
 func (c *Client) DeleteRelay(ctx context.Context, networkID, relayID string) error {
 	return c.do(ctx, "DELETE", networkRelaysPath(networkID)+"/"+seg(relayID), nil, nil, nil)
 }
 
 // NewRelayEnrollmentToken issues a new enrollment token for a network's relay, to
-// replace its instance or rotate its keys. An earlier unused token stops working. The
-// relay keeps its keys until the new token is used. A nil req takes the defaults.
+// replace its instance or rotate its keys. An earlier unused token stops working. A nil
+// req takes the defaults.
 func (c *Client) NewRelayEnrollmentToken(
 	ctx context.Context, networkID, relayID string, req *RelayEnrollmentTokenRequest,
 ) (*RelayEnrollment, error) {

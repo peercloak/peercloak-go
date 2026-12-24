@@ -23,10 +23,11 @@ type ExitIncident struct {
 	// Reason is a code such as "exit_offline".
 	Reason   string `json:"reason,omitempty"`
 	Affected int    `json:"affected"`
-	// ClientReasons counts the devices that report trouble only they can see.
+	// ClientReasons is the number of affected devices for each reason code, such as
+	// "exit_offline".
 	ClientReasons map[string]int `json:"client_reasons,omitempty"`
-	// Pending is set while nobody has been told yet, and Banner when the dashboard
-	// should show it.
+	// Pending is set while nobody has been notified yet, and Banner when the dashboard
+	// shows the incident.
 	Pending        bool   `json:"pending"`
 	Banner         bool   `json:"banner"`
 	OpenedAt       string `json:"opened_at"`

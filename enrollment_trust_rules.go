@@ -166,8 +166,8 @@ func (c *Client) TestTrustRule(ctx context.Context, id, workloadToken string) (*
 		map[string]string{"token": workloadToken})
 }
 
-// ExchangedToken is a registration token an exchange minted: single use, ephemeral,
-// valid five minutes. Pass Token to `peercloak up --auth-key-file`.
+// ExchangedToken is a registration token an exchange minted: single use, ephemeral and
+// short-lived; ExpiresAt says when it expires. Pass Token to `peercloak up --auth-key-file`.
 type ExchangedToken struct {
 	Token            string `json:"token"`
 	ExpiresAt        string `json:"expires_at"`
@@ -179,9 +179,10 @@ type ExchangedToken struct {
 // ExchangeEnrollmentToken exchanges a workload's identity token for an ephemeral
 // registration token under a trust rule. It is a package function because the exchange
 // takes no API credential: the workload token is the authority. baseURL is the
-// controller's API URL; httpClient may be nil, and the SDK's client then follows no
-// redirect (ErrRedirectRefused); a client passed in keeps its own redirect policy. A refusal is an *APIError with status 401
-// whatever the reason; 429 means the rule's hourly limit, and 503 a fault worth retrying.
+// PeerCloak API URL; httpClient may be nil, and the SDK's client then follows no
+// redirect (ErrRedirectRefused); a client passed in keeps its own redirect policy. A
+// refusal is an *APIError with status 401 whatever the reason; 429 means the rule's
+// rate limit, and 503 a fault worth retrying.
 func ExchangeEnrollmentToken(ctx context.Context, httpClient *http.Client, baseURL, ruleID, workloadToken string) (*ExchangedToken, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: refuseRedirects}

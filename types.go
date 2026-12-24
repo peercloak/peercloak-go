@@ -50,19 +50,19 @@ type Node struct {
 	ExitNode     bool              `json:"exit_node"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
 	AgentVersion *string           `json:"agent_version,omitempty"`
-	// ExitServer is the node's exit settings and its agent's report; nil for a node
-	// that is not an exit node.
+	// ExitServer is the node's exit settings and status; nil for a node that is not
+	// an exit node.
 	ExitServer *NodeExitServer `json:"exit_server,omitempty"`
-	// ExitClient is the node's last report about the exit it uses; nil until it
-	// sends one.
+	// ExitClient is the status of the exit node this node uses; nil when none is
+	// known.
 	ExitClient *NodeExitClient `json:"exit_client,omitempty"`
-	// PolicyEnforcement is whether the node's agent enforces its access policy; nil
-	// until the agent reports. A node that does not enforce it is still a peer.
+	// PolicyEnforcement is whether the node enforces its access policy; nil when not
+	// yet known. A node that does not enforce it is still a peer.
 	PolicyEnforcement *NodePolicyEnforcement `json:"policy_enforcement,omitempty"`
 	CreatedAt         string                 `json:"created_at"`
 	UpdatedAt         string                 `json:"updated_at"`
-	// Ephemeral nodes are removed by the controller after sustained heartbeat silence.
-	// The registration token decides it; it never changes.
+	// Ephemeral nodes are removed automatically after they stop reporting for the
+	// configured time. The registration token decides it; it never changes.
 	Ephemeral bool `json:"ephemeral"`
 	// RegistrationTokenID is the registration token the node registered with, if any.
 	RegistrationTokenID string `json:"registration_token_id,omitempty"`
@@ -82,12 +82,12 @@ type ExitSettings struct {
 	AllowSMTP bool `json:"allow_smtp"`
 }
 
-// NodeExitServer is an exit node's settings and what its agent last reported.
+// NodeExitServer is an exit node's settings and its last known status.
 type NodeExitServer struct {
 	ExitSettings
 	// State is unknown, disabled, active, failed or unsupported.
 	State string `json:"state"`
-	// Detail is text from the agent. Show it as text.
+	// Detail is text from the device about the state. Show it as text.
 	Detail         string `json:"detail,omitempty"`
 	StateUpdatedAt string `json:"state_updated_at,omitempty"`
 }
@@ -116,7 +116,7 @@ type ExitNodeResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// NodeExitClient is what a node's agent reported about the exit it uses.
+// NodeExitClient is the last known status of the exit node a node uses.
 type NodeExitClient struct {
 	// State is unknown, inactive, pending, active, failed_over, failed or blocked.
 	State string `json:"state"`
@@ -128,11 +128,11 @@ type NodeExitClient struct {
 	UpdatedAt     string `json:"updated_at,omitempty"`
 }
 
-// NodePolicyEnforcement is what a node's agent last reported about its access policy.
+// NodePolicyEnforcement is the last known status of a node's access policy.
 type NodePolicyEnforcement struct {
-	// Enforced is false when the agent does not enforce the policy it was sent.
+	// Enforced is false when the node does not enforce its access policy.
 	Enforced bool `json:"enforced"`
-	// Reason is text from the agent saying why it does not enforce the policy; empty
+	// Reason is text from the device saying why it does not enforce the policy; empty
 	// when it does. Show it as text.
 	Reason string `json:"reason,omitempty"`
 	// Since is when the node started enforcing the policy, or stopped, in RFC 3339.
@@ -170,9 +170,9 @@ type Tunnel struct {
 	Status         string  `json:"status"`
 	ConnectionType *string `json:"connection_type,omitempty"`
 	LatencyMs      *int    `json:"latency_ms,omitempty"`
-	// Origin is "manual" (an operator or desired-state apply created it) or
-	// "template" (the topology reconciler created it from the network's
-	// mesh/hub-and-spoke shape; see TopologyService).
+	// Origin is "manual" (created by a user or a desired-state apply) or
+	// "template" (created from the network's mesh or hub-and-spoke topology;
+	// see TopologyService).
 	Origin    string `json:"origin"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
@@ -236,10 +236,9 @@ type UpdatePolicyRequest struct {
 
 // --- Visibility rule types ---
 
-// VisibilityRule gates which nodes in a network may be tunneled together (Phase 2
-// of admin-controlled node visibility). A network with no rules is unrestricted;
-// creating the first rule flips it to default-deny for tunnel creation. Existing
-// tunnels are never retroactively affected.
+// VisibilityRule controls which nodes in a network may be tunneled together. A
+// network with no rules is unrestricted; creating the first rule makes it
+// default-deny for tunnel creation. Existing tunnels are not affected.
 type VisibilityRule struct {
 	ID              string          `json:"id"`
 	NetworkID       string          `json:"network_id"`
@@ -316,10 +315,9 @@ type DesiredStateDiff struct {
 	// template-origin tunnel and was converted to manual rather than
 	// duplicated or rejected.
 	TunnelsAdopted int `json:"tunnels_adopted"`
-	// TopologyTunnelsCreated/Removed/Adopted report the effect of the
-	// topology reconcile this apply ran after its own node/tunnel/policy
-	// changes, separate from the counts above because they describe tunnels
-	// this apply did not itself list.
+	// TopologyTunnelsCreated/Removed/Adopted count the tunnels the network's
+	// topology template created, removed or adopted after this apply. They are
+	// separate from the counts above, which cover only what the apply listed.
 	TopologyTunnelsCreated int  `json:"topology_tunnels_created,omitempty"`
 	TopologyTunnelsRemoved int  `json:"topology_tunnels_removed,omitempty"`
 	TopologyTunnelsAdopted int  `json:"topology_tunnels_adopted,omitempty"`
@@ -456,15 +454,4 @@ type CreateWebhookRequest struct {
 	URL        string   `json:"url"`
 	EventTypes []string `json:"event_types"`
 	NetworkID  *string  `json:"network_id,omitempty"`
-}
-
-// --- TURN types ---
-
-// TURNCredentials contains time-limited TURN server credentials.
-type TURNCredentials struct {
-	Username  string   `json:"username"`
-	Password  string   `json:"password"`
-	TTL       int      `json:"ttl"`
-	URIs      []string `json:"uris"`
-	ExpiresAt string   `json:"expires_at"`
 }

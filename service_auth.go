@@ -14,12 +14,11 @@ import (
 	"time"
 )
 
-// A service principal is a non-human identity in an organization. It holds credentials,
+// A service principal is an identity for automation in an organization. It holds credentials,
 // API keys and federated credentials, that it exchanges at the PeerCloak token endpoint
 // for short-lived access tokens. NewAPIKey and NewWorkloadIdentity are the two
-// authenticators for it. Each finds the token endpoint from the API it is calling, caches
-// the access token it obtains and replaces it a minute before it expires, and obtains a
-// new one once when the API answers 401.
+// authenticators for it. Each obtains access tokens as needed, and a new one when the API
+// answers 401.
 
 // Invalidator is implemented by an Authenticator that caches a token. Client calls
 // Invalidate with the bearer token of a request the API answered with 401, then
@@ -37,15 +36,12 @@ type TokenSource func(ctx context.Context) (string, error)
 const maxTokenFileBytes = 64 << 10
 
 // TokenFile is a TokenSource that reads the token from a file on each call, such as a
-// Kubernetes projected service account token, which the platform rewrites before it
-// expires. Surrounding white space is removed. The path must name a regular file, or a
-// symbolic link to one, of at most 64 KiB: a FIFO, a device or a directory is refused
-// before it is opened, so a misconfigured path cannot block the exchange.
+// Kubernetes projected service account token. Surrounding white space is removed. The
+// path must name a regular file, or a symbolic link to one, of at most 64 KiB.
 //
 // The file holds the same token until it is rewritten, so several exchanges may present
-// one token. A federated credential accepts that unless it is single_use; with a
-// single_use credential, each token in the file obtains one access token and later
-// exchanges are refused.
+// one token. A federated credential accepts that unless it is single_use, which accepts
+// each token only once.
 func TokenFile(path string) TokenSource {
 	return func(_ context.Context) (string, error) {
 		// Stat follows a symbolic link; a FIFO would block the open itself.
@@ -123,14 +119,13 @@ const (
 
 	oauthMetadataPath = "/.well-known/oauth-authorization-server"
 
-	// renewBefore is how long before its expiry a cached access token is replaced.
 	renewBefore = time.Minute
 )
 
 // TokenError is a refusal from the PeerCloak token endpoint (RFC 6749 section 5.2).
-// The endpoint gives one answer for every refusal of a grant, invalid_client for an API
-// key and invalid_grant for a workload token, so Code does not say which check failed;
-// RequestID lets the organization's audit trail or PeerCloak support find out.
+// A refused API key is invalid_client and a refused workload token is invalid_grant;
+// Code does not say which check failed. The organization's audit trail or PeerCloak
+// support can find the reason from RequestID.
 type TokenError struct {
 	// Status is the HTTP status.
 	Status int
@@ -164,9 +159,7 @@ type tokenResponse struct {
 // requestFunc obtains an access token from endpoint for clientID.
 type requestFunc func(ctx context.Context, httpClient *http.Client, endpoint, clientID string) (*tokenResponse, error)
 
-// tokenCache holds one access token per API origin, with the token endpoint that the
-// origin's metadata named. One lock serializes renewals, so concurrent requests that find
-// no usable token obtain one between them.
+// tokenCache holds one access token per API origin.
 type tokenCache struct {
 	clientID   string
 	grant      string
@@ -188,12 +181,9 @@ type originToken struct {
 // redirect.
 var errRedirectRefused = fmt.Errorf("%w for a token request", ErrRedirectRefused)
 
-// refuseRedirect is the token cache client's CheckRedirect. A followed 307 or 308 would
-// re-send the token request's body, which holds a workload token, to whatever host the
-// Location names, and Go keeps the Authorization header, which holds an API key's
-// secret, across a redirect to the same host name on another port or scheme. The
-// metadata request does not follow one either, so the document always comes from the
-// API's origin.
+// refuseRedirect is the CheckRedirect of the token requests: it refuses every redirect,
+// because a followed 307 or 308 would send the request's body, which holds a credential,
+// to the host the redirect names.
 func refuseRedirect(*http.Request, []*http.Request) error {
 	return errRedirectRefused
 }
@@ -271,10 +261,7 @@ type authorizationServerMetadata struct {
 	GrantTypesSupported []string `json:"grant_types_supported"`
 }
 
-// discover reads the authorization server metadata at origin and returns its token
-// endpoint. The metadata's issuer must be origin itself, and the token endpoint must be
-// on origin, so that neither a misdirected base URL nor the document can send a
-// credential anywhere but the API it is for.
+// discover returns the token endpoint of the API at origin.
 func (c *tokenCache) discover(ctx context.Context, origin string) (string, error) {
 	// origin is that of the API URL the caller configured, already required to be https
 	// or loopback.

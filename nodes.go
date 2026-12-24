@@ -104,8 +104,8 @@ func (s *NodesService) Delete(ctx context.Context, nodeID string) error {
 	return s.client.do(ctx, "DELETE", path, nil, nil, nil)
 }
 
-// UpdateMetadata replaces a node's tag map. Enrolled nodes start with no tags; this is how an operator assigns
-// them after the fact, e.g. to make a node eligible as a topology hub.
+// UpdateMetadata replaces a node's tag map. Enrolled nodes start with no tags; this is how you
+// assign them later, e.g. to make a node eligible as a topology hub.
 func (s *NodesService) UpdateMetadata(ctx context.Context, nodeID string, metadata map[string]string) (*Node, error) {
 	var resp struct {
 		Data Node `json:"data"`

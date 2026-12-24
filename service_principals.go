@@ -29,7 +29,7 @@ type ServicePrincipalGrant struct {
 	AllowRegularEnrollment bool `json:"allow_regular_enrollment,omitempty"`
 }
 
-// ServicePrincipal is a non-human identity of the organization.
+// ServicePrincipal is an identity for automation in the organization.
 type ServicePrincipal struct {
 	ID                     string   `json:"id"`
 	Name                   string   `json:"name"`

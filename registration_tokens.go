@@ -5,9 +5,9 @@ import (
 	"fmt"
 )
 
-// A registration token lets an agent add one node to a network (peercloak up
-// --auth-key-file). An ephemeral token's node is removed by the controller after it has
-// been offline for a while, which suits CI runners and autoscaled workloads. A reusable
+// A registration token lets a device join a network as one node (peercloak up
+// --auth-key-file). An ephemeral token's node is removed automatically after it has been
+// offline for a while, which suits CI runners and autoscaled workloads. A reusable
 // ephemeral token adds a node at each use until it expires, is revoked or reaches its use
 // limit.
 
@@ -37,8 +37,8 @@ type Warning struct {
 type RegistrationToken struct {
 	ID        string `json:"id"`
 	NetworkID string `json:"network_id"`
-	// Token is the value an agent presents. It is returned only when the token is
-	// created; keep it secret.
+	// Token is the value a device presents to join. It is returned only when the token
+	// is created; keep it secret.
 	Token     string `json:"token,omitempty"`
 	NodeID    string `json:"node_id,omitempty"`
 	ExpiresAt string `json:"expires_at"`
@@ -46,8 +46,8 @@ type RegistrationToken struct {
 	Ephemeral bool   `json:"ephemeral"`
 	// Metadata is the tags the created node starts with.
 	Metadata map[string]string `json:"metadata,omitempty"`
-	// ReapAfterSeconds, on a created ephemeral token, is the heartbeat silence after
-	// which its node is removed.
+	// ReapAfterSeconds, on a created ephemeral token, is how long its node may stay
+	// offline before it is removed.
 	ReapAfterSeconds int  `json:"reap_after_seconds,omitempty"`
 	Reusable         bool `json:"reusable"`
 	MaxUses          *int `json:"max_uses,omitempty"`

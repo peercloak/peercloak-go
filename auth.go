@@ -16,17 +16,14 @@ type Authenticator interface {
 	Authenticate(ctx context.Context, req *http.Request) error
 }
 
-// ClientCredentials authenticates with a Zitadel service account's client credentials
-// (OAuth 2.0), refreshing the token before it expires.
+// ClientCredentials authenticates with legacy client credentials (deprecated).
 //
-// It is for Zitadel only: TokenURL is a Zitadel token endpoint, and the token is a
-// Zitadel token, not a PeerCloak access token. A Zitadel service account is not a
-// supported way for a customer to call the PeerCloak API. Automation should use a
-// service principal instead, through NewAPIKey or NewWorkloadIdentity.
+// It is not a supported way for a customer to call the PeerCloak API. Automation should
+// use a service principal instead, through NewAPIKey or NewWorkloadIdentity.
 type ClientCredentials struct {
 	ClientID     string
 	ClientSecret string
-	TokenURL     string // Zitadel token endpoint
+	TokenURL     string // token endpoint of the legacy credentials
 
 	mu          sync.Mutex
 	token       string
@@ -34,7 +31,8 @@ type ClientCredentials struct {
 	httpClient  *http.Client
 }
 
-// NewClientCredentials creates a new client credentials authenticator.
+// NewClientCredentials creates an authenticator for legacy client credentials
+// (deprecated).
 func NewClientCredentials(clientID, clientSecret, tokenURL string) *ClientCredentials {
 	return &ClientCredentials{
 		ClientID:     clientID,
@@ -58,7 +56,7 @@ func (cc *ClientCredentials) getToken(ctx context.Context) (string, error) {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 
-	// Return cached token if still valid (with 60s buffer)
+	// Return the cached token while it is still valid
 	if cc.token != "" && time.Now().Add(60*time.Second).Before(cc.tokenExpiry) {
 		return cc.token, nil
 	}

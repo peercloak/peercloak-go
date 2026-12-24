@@ -8,18 +8,14 @@ import (
 )
 
 // ErrRedirectRefused is the error, inside the returned error, when the API answers a
-// request from one of the SDK's own HTTP clients with a redirect. The SDK follows no
-// redirect: the API does not send one, and following it could hand a credential to
-// another host. Test for it with errors.Is.
+// request from one of the SDK's own HTTP clients with a redirect. The SDK does not
+// follow redirects: following one could send a credential to another host. Test for it
+// with errors.Is.
 var ErrRedirectRefused = errors.New("peercloak: the server answered with a redirect, which the SDK does not follow")
 
 // refuseRedirects is the CheckRedirect of the SDK's own HTTP clients: the general client
 // from NewClient, the one ExchangeEnrollmentToken uses when given none, and the
-// deprecated NewClientCredentials. Go keeps the Authorization header across a redirect
-// to the same host name on another port or over plain http, and a 307 or 308 re-sends
-// the body, which may hold a workload token or a secret. An error, rather than
-// http.ErrUseLastResponse, says what happened: with ErrUseLastResponse the caller would
-// get a 3xx answer as an APIError with no problem document to explain it.
+// deprecated NewClientCredentials. It returns ErrRedirectRefused.
 func refuseRedirects(req *http.Request, _ []*http.Request) error {
 	return fmt.Errorf("%w (to %s)", ErrRedirectRefused, req.URL.Host)
 }
@@ -51,8 +47,9 @@ type APIError struct {
 	Scope string `json:"scope,omitempty"`
 
 	// SwitchRefusal is set when UpdateAPIAccessSettings refused to turn a switch on
-	// (status 401 or 403): platform_stop, operator_off, mfa_enrollment_required or
-	// fresh_auth_required. Match it with errors.Is against ErrAPISwitchPlatformStop,
+	// (status 401 or 403): platform_stop or operator_off when PeerCloak has turned it
+	// off, mfa_enrollment_required or fresh_auth_required when the sign-in does not
+	// qualify. Match it with errors.Is against ErrAPISwitchPlatformStop,
 	// ErrAPISwitchOperatorOff, ErrMFAEnrollmentRequired or ErrFreshAuthRequired.
 	SwitchRefusal string `json:"-"`
 	// MaxAge is how recent, in seconds, the sign-in must be on a fresh_auth_required
@@ -60,8 +57,8 @@ type APIError struct {
 	MaxAge int `json:"max_age,omitempty"`
 }
 
-// RefusalReason says why the API refused a service principal's request. The controller
-// answers such a request with 403 Forbidden.
+// RefusalReason says why the API refused a service principal's request. The API answers
+// such a request with 403 Forbidden.
 type RefusalReason string
 
 // The reasons a service principal refusal can carry.
@@ -85,8 +82,8 @@ const (
 	RefusalReasonRegularEnrollmentNotAllowed RefusalReason = "regular_enrollment_not_allowed"
 )
 
-// PlanReason says why the organization's plan refused a request. The controller answers
-// such a request with 402 Payment Required; permission and suspension refusals are 403.
+// PlanReason says why the organization's plan refused a request. The API answers such
+// a request with 402 Payment Required; permission and suspension refusals are 403.
 type PlanReason string
 
 // The reasons a plan refusal can carry.

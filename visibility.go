@@ -31,12 +31,8 @@ func (s *VisibilityRulesService) Create(ctx context.Context, req *CreateVisibili
 	return &resp.Data, nil
 }
 
-// List returns all visibility rules for the network, ordered by priority.
-//
-// The controller does not paginate this endpoint (visibility rule counts per
-// network are expected to stay small, like ACL policies). It still reports a total
-// via CursorMeta.Total so a caller can distinguish "no rules" from "rules exist but
-// none fit a filter" without a second request.
+// List returns all visibility rules for the network, ordered by priority, in one
+// page. CursorMeta.Total is the number of rules.
 func (s *VisibilityRulesService) List(ctx context.Context) ([]*VisibilityRule, *CursorMeta, error) {
 	var resp struct {
 		Data []VisibilityRule `json:"data"`

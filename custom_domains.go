@@ -6,9 +6,7 @@ import (
 )
 
 // A custom domain is a name a network's devices resolve to devices of the network,
-// such as db.corp.example. The network's agents answer it from their own resolver;
-// nothing is published in public DNS and no certificate is issued. A network holds at
-// most 32.
+// such as db.corp.example. No certificate is issued for it. A network holds at most 32.
 
 // CustomDomain is one custom domain of a network.
 type CustomDomain struct {
@@ -22,8 +20,8 @@ type CustomDomain struct {
 	// State is resolving while at least one target resolves, and unresolved when none
 	// does, such as after every target node was deleted.
 	State string `json:"state"`
-	// PublicDomain is set when the name is under a public domain: on the network's
-	// devices it hides the public one.
+	// PublicDomain reports whether the name is under a domain that also exists in
+	// public DNS.
 	PublicDomain bool `json:"public_domain"`
 }
 
@@ -73,8 +71,8 @@ func (c *Client) DeleteCustomDomain(ctx context.Context, networkID, domain strin
 type DNSSuffix struct {
 	// Suffix is nil when the network has none.
 	Suffix *string `json:"suffix"`
-	// PublicDomain is set when the suffix is under a public domain: on the network's
-	// devices it hides the public names under it.
+	// PublicDomain reports whether the suffix is under a domain that also exists in
+	// public DNS.
 	PublicDomain bool `json:"public_domain"`
 }
 

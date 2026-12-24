@@ -12,10 +12,9 @@ func (c *Client) Topology(networkID string) *TopologyService {
 }
 
 // TopologyService provides operations on a network's connectivity template:
-// which pairs of nodes the controller automatically tunnels (mesh,
-// hub-and-spoke, or manual). Visibility rules (VisibilityRulesService) remain
-// the separate, earlier gate on which pairs are even permitted; a topology
-// decides which permitted pairs it bothers to connect.
+// which pairs of nodes are tunneled automatically (mesh, hub-and-spoke, or
+// manual). Visibility rules (VisibilityRulesService) decide which pairs are
+// permitted; a topology decides which permitted pairs are connected.
 type TopologyService struct {
 	client    *Client
 	networkID string
@@ -33,14 +32,13 @@ func (s *TopologyService) Get(ctx context.Context) (*Topology, error) {
 	return &resp.Data, nil
 }
 
-// Set changes the network's topology. Pass DryRun: true to compute and
-// return the plan without applying it — the recommended first call, since
-// applying a plan that removes tunnels requires AllowRemovals: true in a
-// follow-up request naming the same ExpectedVersion.
+// Set changes the network's topology. Pass dryRun true to return the plan
+// without applying it; this is the recommended first call. Applying a plan
+// that removes tunnels requires AllowRemovals: true in a follow-up request
+// naming the same ExpectedVersion.
 //
 // ExpectedVersion must match the topology's current version (0 for a
-// network that has never left manual mode), so a stale caller cannot
-// silently overwrite a topology that changed since it last read it.
+// network that has never left manual mode); otherwise the call is refused.
 func (s *TopologyService) Set(ctx context.Context, req *SetTopologyRequest, dryRun bool) (*SetTopologyResult, error) {
 	var resp struct {
 		Data SetTopologyResult `json:"data"`
@@ -56,7 +54,7 @@ func (s *TopologyService) Set(ctx context.Context, req *SetTopologyRequest, dryR
 }
 
 // DeleteExclusion removes a node pair from the exclusion list, making it
-// eligible for automatic connection again on the network's next reconcile.
+// eligible for automatic connection again.
 func (s *TopologyService) DeleteExclusion(ctx context.Context, exclusionID string) error {
 	path := fmt.Sprintf("/api/v1/networks/%s/topology/exclusions/%s", seg(s.networkID), seg(exclusionID))
 	return s.client.do(ctx, "DELETE", path, nil, nil, nil)

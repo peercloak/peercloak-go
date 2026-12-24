@@ -5,13 +5,14 @@ import (
 	"errors"
 )
 
-// The organization's API switches (api-access, owner switches). An owner turns each of
-// three switches on and off: service principals (api_access), API keys (api_keys) and
-// API federation (api_federation). PeerCloak can stop a switch for every organization
-// (platform_stop) or for one (operator_off); the owner cannot undo either. Turning a
-// switch on needs a sign-in within the last 15 minutes that used multi-factor
-// authentication; turning one off needs neither. Service principals cannot call these
-// operations: they are refused with RefusalReasonMembersOnly.
+// The organization's API switches. An owner turns each of three switches on and off:
+// service principals (api_access), API keys (api_keys) and API federation
+// (api_federation). PeerCloak can also turn API access off, for every organization
+// (platform_stop) or for one (operator_off); the owner cannot turn it back on. Turning a
+// switch on needs a recent sign-in that used multi-factor authentication (the refusal's
+// APIError.MaxAge says how recent, in seconds); turning one off does not. Service
+// principals cannot call these operations: they are refused with
+// RefusalReasonMembersOnly.
 
 // The keys of APIAccessSettings.Switches and MeOrganization.APISwitches.
 const (
@@ -27,7 +28,7 @@ type APISwitchReason string
 const (
 	// APISwitchReasonPlatformStop: PeerCloak turned the switch off for every organization.
 	APISwitchReasonPlatformStop APISwitchReason = "platform_stop"
-	// APISwitchReasonOperatorOff: support turned the switch off for this organization.
+	// APISwitchReasonOperatorOff: PeerCloak turned the switch off for this organization.
 	APISwitchReasonOperatorOff APISwitchReason = "operator_off"
 	// APISwitchReasonOwnerOff: the owner has not turned it on.
 	APISwitchReasonOwnerOff APISwitchReason = "owner_off"
@@ -43,7 +44,7 @@ type APISwitch struct {
 	Effective bool `json:"effective"`
 	// Reason says why it is off; empty when it is on.
 	Reason APISwitchReason `json:"reason,omitempty"`
-	// OwnerCanChange is false when PeerCloak has stopped the switch, so turning it on
+	// OwnerCanChange is false when PeerCloak has turned the switch off, so turning it on
 	// would be refused.
 	OwnerCanChange bool `json:"owner_can_change"`
 }
@@ -93,7 +94,7 @@ var (
 	// ErrAPISwitchPlatformStop: PeerCloak turned the switch off for every organization
 	// (403).
 	ErrAPISwitchPlatformStop = errors.New("peercloak: the switch is turned off by PeerCloak for all organizations")
-	// ErrAPISwitchOperatorOff: support turned the switch off for this organization (403).
+	// ErrAPISwitchOperatorOff: PeerCloak turned the switch off for this organization (403).
 	ErrAPISwitchOperatorOff = errors.New("peercloak: the switch is turned off for the organization by support")
 	// ErrMFAEnrollmentRequired: the caller's sign-in did not use multi-factor
 	// authentication; enrol it and sign in again (403).
@@ -127,10 +128,9 @@ type MeOrganization struct {
 	Name   string `json:"name"`
 	Plan   string `json:"plan"`
 	Status string `json:"status"`
-	// Features are the switches as they apply, keyed by flag name. For the API
-	// switches (APISwitchAccess, APISwitchKeys, APISwitchFederation) the value is the
-	// effective state, whether the switch is on after every layer, not whether the
-	// platform permits it; APISwitches gives the layers and why one is off.
+	// Features are the organization's features, keyed by name, and whether each is on.
+	// For the API switches (APISwitchAccess, APISwitchKeys, APISwitchFederation) the
+	// value is whether the switch is on; APISwitches says why one is off.
 	Features map[string]bool `json:"features"`
 	// APISwitches is each API switch, keyed APISwitchAccess, APISwitchKeys and
 	// APISwitchFederation.

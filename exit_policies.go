@@ -14,8 +14,7 @@ func (c *Client) ExitPolicies(networkID string) *ExitPoliciesService {
 // ExitPoliciesService manages a network's exit policies: which exit nodes its clients
 // use, in what order, and what happens when none of them works.
 //
-// Enforcement is by the PeerCloak app on each device. It cannot stop a modified or
-// third-party WireGuard client.
+// A policy applies to devices running the PeerCloak app.
 type ExitPoliciesService struct {
 	client    *Client
 	networkID string
@@ -139,8 +138,8 @@ type ExitPolicyExitState struct {
 	Name      string `json:"name"`
 	Status    string `json:"status"`
 	ExitState string `json:"exit_state"`
-	// Available is whether the exit can be used; each client also checks that it can
-	// reach it. UnavailableReason says why not, for example "exit_offline".
+	// Available is whether the exit can be used. UnavailableReason says why not, for
+	// example "exit_offline".
 	Available         bool   `json:"available"`
 	UnavailableReason string `json:"unavailable_reason,omitempty"`
 	// ActiveClients counts online devices that last reported using this exit under
